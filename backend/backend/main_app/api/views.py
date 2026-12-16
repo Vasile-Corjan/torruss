@@ -1,6 +1,6 @@
-import os
 from django.contrib.auth.models import User
 from django.http import FileResponse
+from django.utils.http import content_disposition_header
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.decorators import api_view, permission_classes 
@@ -57,20 +57,16 @@ class UploadFilesView(APIView):
   def get_content_type(self, file_type):
       """Determine the MIME type based on file extension"""
       content_types = {
+          # Allowed upload types from ProjectFiles validators
+          'ifc': 'application/octet-stream',
+          'dwg': 'application/acad',
           'pdf': 'application/pdf',
-          'txt': 'text/plain',
-          'csv': 'text/csv',
           'jpg': 'image/jpeg',
-          'jpeg': 'image/jpeg', 
+          'jpeg': 'image/jpeg',
           'png': 'image/png',
-          'gif': 'image/gif',
-          'doc': 'application/msword',
-          'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'xls': 'application/vnd.ms-excel',
-          'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'ifc': 'application/octet-stream',  # IFC files as binary
-      }    
-      return content_types.get(file_type.lower(), 'application/octet-stream')
+          'svg': 'image/svg+xml',
+      }
+      return content_types.get((file_type or '').lower(), 'application/octet-stream')
   
  # In your Django view that handles file retrieval
   def get(self, request, project_pk=None, file_id=None):
@@ -91,40 +87,39 @@ class UploadFilesView(APIView):
     except ProjectFiles.DoesNotExist:
       return Response({"error": "File not found"}, status=status.HTTP_404_NOT_FOUND)
     
-    file_path = file_obj.file.path
-      
-    # Verify the file exists and has content
-    if not os.path.exists(file_path):
+    try:
+      file_obj.file.open("rb")
+      if file_obj.file.size == 0:
+        file_obj.file.close()
+        return Response({"error": "File is empty"}, status=status.HTTP_400_BAD_REQUEST)
+    except (FileNotFoundError, OSError, ValueError):
       return Response({"error": "File not found on disk"}, status=status.HTTP_404_NOT_FOUND)
         
-    if os.path.getsize(file_path) == 0:
-      return Response({"error": "File is empty"}, status=status.HTTP_400_BAD_REQUEST)
-    
     # Get the file extension to determine content type
     file_type = file_obj.file_type.lower() if file_obj.file_type else ''
       
     # Determine appropriate content type
-    content_type = self.get_content_type(file_type)
-      
-    # Open the file and create FileResponse
-    file_handle = open(file_path, 'rb')
-    
+    content_type = file_obj.mime_type or self.get_content_type(file_type)
+
+    filename = f"{file_obj.filename}.{file_obj.file_type}" if file_obj.file_type else file_obj.filename
     # Set the proper content type for the response
     response = FileResponse(
-        file_handle,  # FileResponse will handle closing the file
+        file_obj.file,  # FileResponse will handle closing the file
         content_type=content_type)
       
       # For IFC files, don't force download, just serve the content
     if file_type == 'ifc':
       # For IFC files that need to be processed by the viewer
-      response['Content-Disposition'] = f'inline; filename="{file_obj.filename}.{file_obj.file_type}"'
+      response['Content-Disposition'] = content_disposition_header(filename=filename, as_attachment=True)
     else:
       # For other files, suggest download
-      response['Content-Disposition'] = f'attachment; filename="{file_obj.filename}.{file_obj.file_type}"'
+      response['Content-Disposition'] = content_disposition_header(
+        as_attachment=True,
+        filename=filename)
     
     # Add CORS headers to ensure the browser can access the file
-    response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-    response["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    #response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    #response["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
       
     return response
 
