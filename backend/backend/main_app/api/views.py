@@ -106,16 +106,10 @@ class UploadFilesView(APIView):
     response = FileResponse(
         file_obj.file,  # FileResponse will handle closing the file
         content_type=content_type)
-      
-      # For IFC files, don't force download, just serve the content
-    if file_type == 'ifc':
-      # For IFC files that need to be processed by the viewer
-      response['Content-Disposition'] = content_disposition_header(filename=filename, as_attachment=True)
-    else:
-      # For other files, suggest download
-      response['Content-Disposition'] = content_disposition_header(
-        as_attachment=True,
-        filename=filename)
+
+    response['Content-Disposition'] = content_disposition_header(
+      as_attachment=True,
+      filename=filename)
     
     # Add CORS headers to ensure the browser can access the file
     #response["Access-Control-Allow-Methods"] = "GET, OPTIONS"
